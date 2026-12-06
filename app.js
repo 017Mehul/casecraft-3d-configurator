@@ -1,22 +1,18 @@
 import * as THREE from 'three';
+import { DEFAULT_DESIGN, SIZE_CONFIG as sizeConfig, TAG_PRICE, COLORS, priceDesign, normalizeDesign, snapshotURL, restoreSnapshot, clearLegacyContactData } from './configuration.mjs';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 const $ = (s) => document.querySelector(s);
-const state = { color:'black', finish:'matte', hardware:'onyx', size:'cabin', monogram:'MG', showMonogram:true, tag:false };
+const state = {...DEFAULT_DESIGN};
 const palette = {
-  black:{name:'Midnight black',hex:0x252725,label:'01 — MIDNIGHT'},
-  cream:{name:'Oat cream',hex:0xded4c2,label:'02 — OAT'},
-  sage:{name:'Sage green',hex:0x9ca58d,label:'03 — SAGE'},
-  navy:{name:'Deep ocean',hex:0x34475b,label:'04 — OCEAN'},
-  terracotta:{name:'Burnt sienna',hex:0xad6854,label:'05 — SIENNA'}
+  black:{name:COLORS.black,hex:0x252725,label:'01 — MIDNIGHT'},
+  cream:{name:COLORS.cream,hex:0xded4c2,label:'02 — OAT'},
+  sage:{name:COLORS.sage,hex:0x9ca58d,label:'03 — SAGE'},
+  navy:{name:COLORS.navy,hex:0x34475b,label:'04 — OCEAN'},
+  terracotta:{name:COLORS.terracotta,hex:0xad6854,label:'05 — SIENNA'}
 };
 const hardwarePalette = {onyx:0x30312e,silver:0xb7b8b3,gold:0xc5aa70};
-const sizeConfig = {
-  cabin:{name:'Cabin',price:8999,scale:1,dimensions:'55 × 35 × 23 cm'},
-  medium:{name:'Medium',price:11999,scale:1.17,dimensions:'66 × 45 × 27 cm'},
-  large:{name:'Large',price:14999,scale:1.32,dimensions:'76 × 51 × 30 cm'}
-};
 let scene, camera, renderer, controls, suitcase, shellMaterial, hardwareMaterial, shellGroup, monogramMesh, tagGroup, resizeObserver, cameraTween=null, groundPlane;
 let toastTimer;
 
@@ -403,14 +399,10 @@ function updateMaterials(){
   $(`[data-hardware="${state.hardware}"]`)?.classList.add('selected');
 }
 function updatePrice(){
-  let total=sizeConfig[state.size].price;
-  if(state.finish==='gloss')total+=500;
-  if(state.hardware==='silver')total+=300;
-  if(state.hardware==='gold')total+=700;
-  if(state.tag)total+=499;
+  const {total, items} = priceDesign(state);
   $('#totalPrice').textContent='₹'+total.toLocaleString('en-IN');
-  const parts=[[sizeConfig[state.size].name,sizeConfig[state.size].price]];if(state.finish==='gloss')parts.push(['High gloss',500]);if(state.hardware==='silver')parts.push(['Silver hardware',300]);if(state.hardware==='gold')parts.push(['Champagne hardware',700]);if(state.tag)parts.push(['Luggage tag',499]);
-  const breakdown=$('#priceBreakdown');if(breakdown)breakdown.textContent=parts.map(p=>p[0]+' ₹'+p[1].toLocaleString('en-IN')).join(' · ');
+  const breakdown=$('#priceBreakdown');
+  if(breakdown)breakdown.textContent=items.map(([label,price])=>label+' ₹'+price.toLocaleString('en-IN')).join(' · ');
   $('#sizeOptions .selected')?.classList.remove('selected');
   $(`[data-size="${state.size}"]`)?.classList.add('selected');
   return total;
@@ -420,21 +412,27 @@ function summaryText(){
   return ['CASECRAFT — CUSTOM SUITCASE','Shade: '+palette[state.color].name,'Finish: '+(state.finish==='matte'?'Soft matte':'High gloss'),'Hardware: '+$('#selectedHardwareName').textContent,'Size: '+sizeConfig[state.size].name+' ('+sizeConfig[state.size].dimensions+')','Monogram: '+(state.showMonogram&&state.monogram.trim()?state.monogram.toUpperCase():'None'),'Personalized luggage tag: '+(state.tag?'Yes':'No'),'Estimated total: '+$('#totalPrice').textContent,'','Created with CaseCraft configurator demo.'].join('\n');
 }
 function openModal(){
-  try { localStorage.setItem('casecraft-design', JSON.stringify(serialize())); $('#modalTitle').innerHTML='A piece of <em>your own.</em>'; $('.modal-footnote').textContent='Complete the customer details below to download a quotation or prepare an order inquiry.'; } catch(e) { $('.modal-footnote').textContent='Copy or share your design to keep this configuration. This demo does not submit a real order.'; }
-  $('#modalSummary').textContent=summaryText();$('#quoteModal').hidden=false;document.body.style.overflow='hidden';
+  $('#modalSummary').textContent=summaryText();
+  $('#quoteSnapshot').href=snapshotURL(window.location.href,state);
+  $('#quoteModal').hidden=false;
+  document.body.style.overflow='hidden';
+  $('#customerName').focus();
 }
-function closeModal(){ $('#quoteModal').hidden=true;document.body.style.overflow=''; }
+function closeModal(){ $('#quoteModal').hidden=true;document.body.style.overflow='';$('#openQuote').focus(); }
 function shareConfiguration(){
-  const data=serialize();
-  const url=new URL(window.location.href);
-  url.hash='design='+encodeURIComponent(btoa(unescape(encodeURIComponent(JSON.stringify(data)))));
-  if(navigator.share){navigator.share({title:'My CaseCraft suitcase',text:summaryText(),url:url.href}).catch(()=>{});}
-  else {navigator.clipboard?.writeText(url.href).then(()=>showToast('Shareable design link copied.')).catch(()=>showToast('Use Copy design details to save your configuration.'))||showToast('Share link ready in the address bar.');}
+  const url=snapshotURL(window.location.href,state);
+  if(navigator.share){
+    navigator.share({title:'My CaseCraft suitcase',text:summaryText(),url}).catch(()=>{});
+  } else if(navigator.clipboard?.writeText){
+    navigator.clipboard.writeText(url).then(()=>showToast('Shareable design link copied.')).catch(()=>showToast('Could not copy the link. Try the quote’s saved design link.'));
+  } else {
+    showToast('Open the quotation to access the saved design link.');
+  }
 }
 function loadFromHash(){
-  const raw=window.location.hash.match(/design=([^&]+)/);
-  if(raw){try{const data=JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(raw[1])))));Object.assign(state,data);return;}catch(e){console.warn('Could not restore shared configuration',e);}}
-  try { const saved=localStorage.getItem('casecraft-design'); if(saved) Object.assign(state,JSON.parse(saved)); } catch(e) { console.warn('Could not restore saved configuration',e); }
+  const shared=restoreSnapshot(window.location.hash);
+  if(shared){Object.assign(state,shared);return;}
+  try { const saved=localStorage.getItem('casecraft-design'); if(saved) Object.assign(state,normalizeDesign(JSON.parse(saved))); } catch(e) { console.warn('Could not restore saved configuration',e); }
 }
 function addToCart(){const total=updatePrice();const item={configuration:serialize(),price:total,addedAt:new Date().toISOString()};try{const cart=JSON.parse(localStorage.getItem('casecraft-cart')||'[]');cart.push(item);localStorage.setItem('casecraft-cart',JSON.stringify(cart));}catch(e){}openCart();}
 function openCart(){let cart=[];try{cart=JSON.parse(localStorage.getItem('casecraft-cart')||'[]');}catch(e){}$('#cartCount').textContent=cart.length;$('#cartContents').innerHTML=cart.length?cart.map((item,i)=>'<div class="cart-item"><strong>CaseCraft '+sizeConfig[item.configuration.size].name+' · '+palette[item.configuration.color].name+'</strong><small>'+ (item.configuration.finish==='matte'?'Soft matte':'High gloss')+' · '+item.configuration.hardware+' hardware · Monogram '+(item.configuration.showMonogram?item.configuration.monogram:'none')+'</small><span>Item '+(i+1)+' · ₹'+item.price.toLocaleString('en-IN')+'</span></div>').join(''):'<div class="cart-empty">Your bag is empty. Customize a suitcase to add your first design.</div>';$('#cartTotal').textContent='₹'+cart.reduce((sum,item)=>sum+item.price,0).toLocaleString('en-IN');$('#cartModal').hidden=false;document.body.style.overflow='hidden';}
@@ -453,6 +451,7 @@ function bindUI(){
   document.querySelectorAll('.view-thumb').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.view)));
   $('#resetView').addEventListener('click',()=>setView('threequarter'));
   $('#quoteButton').addEventListener('click',addToCart);
+  $('#openQuote').addEventListener('click',openModal);
   $('#saveDesign').addEventListener('click',()=>{try{localStorage.setItem('casecraft-design',JSON.stringify(serialize()));showToast('Design saved in this browser.');}catch(e){showToast('Could not save in this browser.');}});
   $('#shareSecondary').addEventListener('click',shareConfiguration);
   $('#cartOpen').addEventListener('click',openCart);
@@ -466,7 +465,11 @@ function bindUI(){
   $('#sizeGuideLink').addEventListener('click',e=>{e.preventDefault();$('#sizeGuideModal').hidden=false;document.body.style.overflow='hidden';});
   $('#closeSizeGuide').addEventListener('click',()=>{$('#sizeGuideModal').hidden=true;document.body.style.overflow='';});
   $('#checkPincode').addEventListener('click',checkDelivery);
-  $('#newsletterForm').addEventListener('submit',e=>{e.preventDefault();const email=$('#newsletterEmail').value.trim();if(!email)return;try{const list=JSON.parse(localStorage.getItem('casecraft-newsletter')||'[]');if(!list.includes(email))list.push(email);localStorage.setItem('casecraft-newsletter',JSON.stringify(list));}catch(e){}$('#newsletterForm').reset();showToast('You’re on the demo list. Thanks for joining.');});
+  $('#newsletterForm').addEventListener('submit',e=>{
+    e.preventDefault();
+    $('#newsletterForm').reset();
+    showToast('Demo only. No signup was sent or saved.');
+  });
   $('#closeModal').addEventListener('click',closeModal);
   $('#quoteModal').addEventListener('click',e=>{if(e.target===$('#quoteModal'))closeModal();});
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeModal();closeCart();$('#sizeGuideModal').hidden=true;$('#confirmationModal').hidden=true;document.body.style.overflow='';}});
@@ -475,6 +478,12 @@ function bindUI(){
   $('#quoteForm').addEventListener('submit',window.submitInquiry);
   $('#headerShare').addEventListener('click',shareConfiguration);
 }
+try { clearLegacyContactData(localStorage); } catch { /* Storage unavailable. */ }
+Object.entries(sizeConfig).forEach(([key,{price}])=>{
+  const label=$(`[data-size="${key}"] .size-price`);
+  if(label)label.textContent='₹'+price.toLocaleString('en-IN');
+});
+$('.addon-price').textContent='+₹'+TAG_PRICE.toLocaleString('en-IN');
 loadFromHash();
 try{init3D();}catch(err){console.error('3D viewer could not start:',err);$('#loadingScene').innerHTML='<span>3D preview unavailable in this browser. Try a WebGL-enabled browser.</span>';}
 bindUI();$('#monogramInput').value=state.monogram;$('#monogramToggle').checked=state.showMonogram;$('#tagToggle').checked=state.tag;updateMaterials();updatePrice();updateMonogram();try{$('#cartCount').textContent=JSON.parse(localStorage.getItem('casecraft-cart')||'[]').length;}catch(e){$('#cartCount').textContent='0';}
