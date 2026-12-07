@@ -1,7 +1,7 @@
 name: Production readiness validation
 on:
   push:
-    branches: [production-readiness/dec-2026]
+    branches: ["production-readiness/**"]
 permissions:
   contents: read
 jobs:
@@ -15,3 +15,6 @@ jobs:
           node-version: '22'
       - run: node --test tests/*.test.mjs
       - run: node --check app.js && node --check quote.js
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser

@@ -11,5 +11,6 @@ not accept payment, promise inventory, or send an inquiry on your behalf.
   every character rather than silently damaging it in the PDF.
 - Verify the quotation, cart, and size dialogs with Tab, Shift+Tab, and Escape:
   keyboard focus should stay in the open dialog and return to the opener.
+- Run `npm ci`, `npx playwright install chromium` and `npm run test:browser`. The test blocks requests to the Three.js CDN and checks pricing, keyboard focus, PDF download and the restored design.
 - A real commerce release separately requires server-side product pricing,
   inventory, a payment test environment, and consent/retention requirements.

@@ -1,7 +1,5 @@
-import * as THREE from 'three';
 import { DEFAULT_DESIGN, SIZE_CONFIG as sizeConfig, TAG_PRICE, COLORS, priceDesign, normalizeDesign, snapshotURL, restoreSnapshot, clearLegacyContactData } from './configuration.mjs';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+let THREE, OrbitControls, RoundedBoxGeometry;
 
 const $ = (s) => document.querySelector(s);
 const state = {...DEFAULT_DESIGN};
@@ -44,10 +42,9 @@ function makeMonogramTexture(text) {
   const texture=new THREE.CanvasTexture(canvas); texture.colorSpace=THREE.SRGBColorSpace; return texture;
 }
 function updateMonogram() {
-  if (!monogramMesh) return;
   const visible=state.showMonogram && state.monogram.trim().length>0;
-  monogramMesh.visible=visible;
-  if (visible) {
+  if(monogramMesh) monogramMesh.visible=visible;
+  if (visible && monogramMesh) {
     const old=monogramMesh.material.map;
     monogramMesh.material.map=makeMonogramTexture(state.monogram);
     monogramMesh.material.needsUpdate=true;
@@ -381,12 +378,13 @@ function setView(view, instant=false){
   const views=['front','side','back','threequarter'];const counter=$('#viewCounter');if(counter)counter.textContent=String(views.indexOf(view)+1).padStart(2,'0')+' / 04';
 }
 function updateMaterials(){
-  if(!shellMaterial||!hardwareMaterial)return;
+  if(shellMaterial && hardwareMaterial){
   shellMaterial.color.setHex(palette[state.color].hex);
   shellMaterial.roughness=state.finish==='matte'?.58:.19;
   shellMaterial.metalness=state.finish==='matte'?.035:.12;
   shellMaterial.needsUpdate=true;
   hardwareMaterial.color.setHex(hardwarePalette[state.hardware]);hardwareMaterial.needsUpdate=true;
+  }
   $('#selectedColorName').textContent=palette[state.color].name;
   $('#viewColorLabel').textContent=palette[state.color].label;
   $('#selectedFinishName').textContent=state.finish==='matte'?'Soft matte':'High gloss';
@@ -515,6 +513,31 @@ Object.entries(sizeConfig).forEach(([key,{price}])=>{
 });
 $('.addon-price').textContent='+₹'+TAG_PRICE.toLocaleString('en-IN');
 loadFromHash();
-try{init3D();}catch(err){console.error('3D viewer could not start:',err);$('#loadingScene').innerHTML='<span>3D preview unavailable in this browser. Try a WebGL-enabled browser.</span>';}
 bindUI();$('#monogramInput').value=state.monogram;$('#monogramToggle').checked=state.showMonogram;$('#tagToggle').checked=state.tag;updateMaterials();updatePrice();updateMonogram();try{$('#cartCount').textContent=JSON.parse(localStorage.getItem('casecraft-cart')||'[]').length;}catch(e){$('#cartCount').textContent='0';}
 window.CaseCraft={getState:serialize,getSummary:summaryText,getCustomerHardware:()=>$('#selectedHardwareName').textContent,getPrice:()=>$('#totalPrice').textContent,getColor:()=>palette[state.color].name,getSize:()=>sizeConfig[state.size].name,getDimensions:()=>sizeConfig[state.size].dimensions};
+
+async function startPreview() {
+  try {
+    const [three, controlsModule, geometryModule] = await Promise.all([
+      import('three'),
+      import('three/addons/controls/OrbitControls.js'),
+      import('three/addons/geometries/RoundedBoxGeometry.js')
+    ]);
+    THREE = three;
+    OrbitControls = controlsModule.OrbitControls;
+    RoundedBoxGeometry = geometryModule.RoundedBoxGeometry;
+    init3D();
+    updateMaterials();
+    updateMonogram();
+  } catch {
+    const loader = $('#loadingScene');
+    loader.textContent = '3D preview unavailable. You can still customize and download a quotation.';
+    loader.setAttribute('role', 'status');
+    loader.classList.add('unavailable');
+    for (const control of document.querySelectorAll('#viewSwitcher button, .view-thumb, #resetView')) {
+      control.disabled = true;
+    }
+    $('.drag-hint').hidden = true;
+  }
+}
+void startPreview();
