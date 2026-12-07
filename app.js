@@ -411,14 +411,33 @@ function serialize(){return {color:state.color,finish:state.finish,hardware:stat
 function summaryText(){
   return ['CASECRAFT — CUSTOM SUITCASE','Shade: '+palette[state.color].name,'Finish: '+(state.finish==='matte'?'Soft matte':'High gloss'),'Hardware: '+$('#selectedHardwareName').textContent,'Size: '+sizeConfig[state.size].name+' ('+sizeConfig[state.size].dimensions+')','Monogram: '+(state.showMonogram&&state.monogram.trim()?state.monogram.toUpperCase():'None'),'Personalized luggage tag: '+(state.tag?'Yes':'No'),'Estimated total: '+$('#totalPrice').textContent,'','Created with CaseCraft configurator demo.'].join('\n');
 }
-function openModal(){
+let activeModal;
+let restoreModalFocus;
+const tabbable = 'a[href],button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),[tabindex="0"]';
+function openOverlay(id, initialFocus) {
+  const modal = $('#' + id);
+  if (activeModal) activeModal.hidden = true;
+  else restoreModalFocus = document.activeElement;
+  activeModal = modal;
+  modal.hidden = false;
+  document.body.style.overflow = 'hidden';
+  (initialFocus || modal.querySelector(tabbable))?.focus();
+}
+function closeOverlay(id) {
+  const modal = $('#' + id);
+  if (activeModal !== modal) return;
+  modal.hidden = true;
+  activeModal = null;
+  document.body.style.overflow = '';
+  restoreModalFocus?.focus();
+  restoreModalFocus = null;
+}
+function openModal() {
   $('#modalSummary').textContent=summaryText();
   $('#quoteSnapshot').href=snapshotURL(window.location.href,state);
-  $('#quoteModal').hidden=false;
-  document.body.style.overflow='hidden';
-  $('#customerName').focus();
+  openOverlay('quoteModal', $('#customerName'));
 }
-function closeModal(){ $('#quoteModal').hidden=true;document.body.style.overflow='';$('#openQuote').focus(); }
+function closeModal(){ closeOverlay('quoteModal'); }
 function shareConfiguration(){
   const url=snapshotURL(window.location.href,state);
   if(navigator.share){
@@ -435,9 +454,9 @@ function loadFromHash(){
   try { const saved=localStorage.getItem('casecraft-design'); if(saved) Object.assign(state,normalizeDesign(JSON.parse(saved))); } catch(e) { console.warn('Could not restore saved configuration',e); }
 }
 function addToCart(){const total=updatePrice();const item={configuration:serialize(),price:total,addedAt:new Date().toISOString()};try{const cart=JSON.parse(localStorage.getItem('casecraft-cart')||'[]');cart.push(item);localStorage.setItem('casecraft-cart',JSON.stringify(cart));}catch(e){}openCart();}
-function openCart(){let cart=[];try{cart=JSON.parse(localStorage.getItem('casecraft-cart')||'[]');}catch(e){}$('#cartCount').textContent=cart.length;$('#cartContents').innerHTML=cart.length?cart.map((item,i)=>'<div class="cart-item"><strong>CaseCraft '+sizeConfig[item.configuration.size].name+' · '+palette[item.configuration.color].name+'</strong><small>'+ (item.configuration.finish==='matte'?'Soft matte':'High gloss')+' · '+item.configuration.hardware+' hardware · Monogram '+(item.configuration.showMonogram?item.configuration.monogram:'none')+'</small><span>Item '+(i+1)+' · ₹'+item.price.toLocaleString('en-IN')+'</span></div>').join(''):'<div class="cart-empty">Your bag is empty. Customize a suitcase to add your first design.</div>';$('#cartTotal').textContent='₹'+cart.reduce((sum,item)=>sum+item.price,0).toLocaleString('en-IN');$('#cartModal').hidden=false;document.body.style.overflow='hidden';}
-function closeCart(){$('#cartModal').hidden=true;document.body.style.overflow='';}
-function checkoutDemo(){let cart=[];try{cart=JSON.parse(localStorage.getItem('casecraft-cart')||'[]');}catch(e){}if(!cart.length){showToast('Add a design to your bag first.');return;}const total=cart.reduce((sum,item)=>sum+item.price,0);$('#confirmationSummary').textContent='Demo order reference: CC-DEMO-'+Date.now().toString().slice(-6)+'\nItems: '+cart.length+'\nEstimated total: ₹'+total.toLocaleString('en-IN')+'\nPayment: Not collected';try{localStorage.setItem('casecraft-last-demo-order',JSON.stringify({items:cart,total,createdAt:new Date().toISOString()}));localStorage.removeItem('casecraft-cart');}catch(e){}$('#cartModal').hidden=true;$('#cartCount').textContent='0';$('#confirmationModal').hidden=false;}
+function openCart(){let cart=[];try{cart=JSON.parse(localStorage.getItem('casecraft-cart')||'[]');}catch(e){}$('#cartCount').textContent=cart.length;$('#cartContents').innerHTML=cart.length?cart.map((item,i)=>'<div class="cart-item"><strong>CaseCraft '+sizeConfig[item.configuration.size].name+' · '+palette[item.configuration.color].name+'</strong><small>'+ (item.configuration.finish==='matte'?'Soft matte':'High gloss')+' · '+item.configuration.hardware+' hardware · Monogram '+(item.configuration.showMonogram?item.configuration.monogram:'none')+'</small><span>Item '+(i+1)+' · ₹'+item.price.toLocaleString('en-IN')+'</span></div>').join(''):'<div class="cart-empty">Your bag is empty. Customize a suitcase to add your first design.</div>';$('#cartTotal').textContent='₹'+cart.reduce((sum,item)=>sum+item.price,0).toLocaleString('en-IN');openOverlay('cartModal');}
+function closeCart(){closeOverlay('cartModal');}
+function checkoutDemo(){let cart=[];try{cart=JSON.parse(localStorage.getItem('casecraft-cart')||'[]');}catch(e){}if(!cart.length){showToast('Add a design to your bag first.');return;}const total=cart.reduce((sum,item)=>sum+item.price,0);$('#confirmationSummary').textContent='Demo order reference: CC-DEMO-'+Date.now().toString().slice(-6)+'\nItems: '+cart.length+'\nEstimated total: ₹'+total.toLocaleString('en-IN')+'\nPayment: Not collected';try{localStorage.setItem('casecraft-last-demo-order',JSON.stringify({items:cart,total,createdAt:new Date().toISOString()}));localStorage.removeItem('casecraft-cart');}catch(e){}$('#cartCount').textContent='0';openOverlay('confirmationModal');}
 function checkDelivery(){const pin=$('#pincodeInput').value.trim();const msg=$('#deliveryMessage');if(!/^[1-9][0-9]{5}$/.test(pin)){msg.textContent='Enter a valid 6-digit Indian pincode.';msg.style.color='#a34c3d';return;}const days=3+(Number(pin.slice(-1))%4);const date=new Date();date.setDate(date.getDate()+days);msg.style.color='#4c7356';msg.textContent='Demo estimate: delivery around '+date.toLocaleDateString('en-IN',{day:'numeric',month:'short'})+'. Availability is not live-verified.';}
 function bindUI(){
   $('#colorSwatches').addEventListener('click',e=>{const b=e.target.closest('[data-color]');if(!b)return;state.color=b.dataset.color;updateMaterials();});
@@ -458,12 +477,12 @@ function bindUI(){
   $('#closeCart').addEventListener('click',closeCart);
   $('#continueShopping').addEventListener('click',closeCart);
   $('#checkoutButton').addEventListener('click',checkoutDemo);
-  $('#closeConfirmation').addEventListener('click',()=>{$('#confirmationModal').hidden=true;document.body.style.overflow='';});
-  $('#finishCheckout').addEventListener('click',()=>{$('#confirmationModal').hidden=true;document.body.style.overflow='';});
+  $('#closeConfirmation').addEventListener('click',()=>{closeOverlay('confirmationModal');});
+  $('#finishCheckout').addEventListener('click',()=>{closeOverlay('confirmationModal');});
   $('#cartModal').addEventListener('click',e=>{if(e.target===$('#cartModal'))closeCart();});
-  $('#sizeGuideOpen').addEventListener('click',e=>{e.preventDefault();$('#sizeGuideModal').hidden=false;document.body.style.overflow='hidden';});
-  $('#sizeGuideLink').addEventListener('click',e=>{e.preventDefault();$('#sizeGuideModal').hidden=false;document.body.style.overflow='hidden';});
-  $('#closeSizeGuide').addEventListener('click',()=>{$('#sizeGuideModal').hidden=true;document.body.style.overflow='';});
+  $('#sizeGuideOpen').addEventListener('click',e=>{e.preventDefault();openOverlay('sizeGuideModal');});
+  $('#sizeGuideLink').addEventListener('click',e=>{e.preventDefault();openOverlay('sizeGuideModal');});
+  $('#closeSizeGuide').addEventListener('click',()=>{closeOverlay('sizeGuideModal');});
   $('#checkPincode').addEventListener('click',checkDelivery);
   $('#newsletterForm').addEventListener('submit',e=>{
     e.preventDefault();
@@ -472,7 +491,18 @@ function bindUI(){
   });
   $('#closeModal').addEventListener('click',closeModal);
   $('#quoteModal').addEventListener('click',e=>{if(e.target===$('#quoteModal'))closeModal();});
-  document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeModal();closeCart();$('#sizeGuideModal').hidden=true;$('#confirmationModal').hidden=true;document.body.style.overflow='';}});
+  document.addEventListener('keydown', e => {
+    if (!activeModal) return;
+    if (e.key === 'Escape') { e.preventDefault(); closeOverlay(activeModal.id); return; }
+    if (e.key !== 'Tab') return;
+    const targets = [...activeModal.querySelectorAll(tabbable)].filter(el => el.getClientRects().length > 0);
+    if (!targets.length) { e.preventDefault(); return; }
+    const here = targets.indexOf(document.activeElement);
+    if ((!e.shiftKey && here >= targets.length - 1) || here < 0 || (e.shiftKey && here === 0)) {
+      e.preventDefault();
+      targets[e.shiftKey ? targets.length - 1 : 0].focus();
+    }
+  });
   $('#copyDesign').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(summaryText());showToast('Configuration details copied.');}catch(e){const ta=document.createElement('textarea');ta.value=summaryText();document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();showToast('Configuration details copied.');}});
   $('#downloadQuote').addEventListener('click',window.downloadQuote);
   $('#quoteForm').addEventListener('submit',window.submitInquiry);

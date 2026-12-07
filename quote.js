@@ -1,3 +1,4 @@
+import { pdfSupportsText, renderQuotePdf } from './quote-pdf.mjs';
 import { COLORS, priceDesign, snapshotURL } from './configuration.mjs';
 const byId = (id) => document.getElementById(id);
 const inquiryInbox = 'mglabsco@gmail.com';
@@ -11,19 +12,24 @@ function quoteLines(customer){
   lines.push('Estimated total: INR '+total.toLocaleString('en-IN'),'','Additional notes: '+(customer.notes||'None'),'','Indicative portfolio-demo quotation only. Availability and final pricing require confirmation. This is not a tax invoice or confirmed order.');
   return {text:lines.join(String.fromCharCode(10)),items,total,reference,snapshot};
 }
-async function downloadQuote(){
+function downloadQuote() {
   const form=byId('quoteForm');if(!form.reportValidity())return;
-  const quote=quoteLines(customerDetails());const filename='CaseCraft-Quote-'+quote.reference;
-  try{
-    const mod=await import('https://cdn.jsdelivr.net/npm/jspdf@2.5.1/+esm');
-    const doc=new mod.jsPDF({unit:'mm',format:'a4'});let y=20;
-    doc.setTextColor(42,45,38);doc.setFont('helvetica','bold');doc.setFontSize(22);doc.text('CASECRAFT',18,y);y+=8;
-    doc.setFont('helvetica','normal');doc.setFontSize(9);doc.text('PERSONALIZED SUITCASE QUOTATION',18,y);y+=10;doc.setDrawColor(190,190,178);doc.line(18,y,192,y);y+=9;
-    quote.text.split(String.fromCharCode(10)).forEach(line=>{if(line.startsWith('Reopen this design: ')){if(y>276){doc.addPage();y=20;}doc.setFont('helvetica','normal');doc.setFontSize(9);doc.textWithLink('Reopen this design online',18,y,{url:quote.snapshot});y+=5;return;}if(y>276){doc.addPage();y=20;}if(['CUSTOMER DETAILS','CONFIGURATION','PRICE BREAKDOWN'].includes(line)){y+=2;doc.setFont('helvetica','bold');doc.setFontSize(10);}else{doc.setFont('helvetica','normal');doc.setFontSize(9);}const wrapped=doc.splitTextToSize(line||' ',174);doc.text(wrapped,18,y);y+=wrapped.length*5;});
-    doc.save(filename+'.pdf');window.dispatchEvent(new CustomEvent('casecraft-toast',{detail:'Quotation PDF downloaded.'}));
-  }catch(err){
-    const blob=new Blob([quote.text],{type:'text/plain;charset=utf-8'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=filename+'.txt';a.click();URL.revokeObjectURL(a.href);window.dispatchEvent(new CustomEvent('casecraft-toast',{detail:'PDF service unavailable; quotation downloaded as text.'}));
-  }
+  const quote=quoteLines(customerDetails()),filename='CaseCraft-Quote-'+quote.reference;
+  const supported=pdfSupportsText(quote.text);
+  const blob=supported
+    ? new Blob([renderQuotePdf(quote.text, quote.snapshot)],{type:'application/pdf'})
+    : new Blob([quote.text],{type:'text/plain;charset=utf-8'});
+  const url=URL.createObjectURL(blob);
+  const link=document.createElement('a');
+  link.href=url;
+  link.download=filename+(supported?'.pdf':'.txt');
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+  window.dispatchEvent(new CustomEvent('casecraft-toast',{detail:supported
+    ? 'Quotation PDF downloaded.'
+    : 'Quotation saved as text to preserve all characters.'}));
 }
 function submitInquiry(event){
   event.preventDefault();const form=byId('quoteForm');if(!form.reportValidity())return;
